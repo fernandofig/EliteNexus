@@ -8,6 +8,9 @@ the summary it opens with (the lines before its first group), with a link to the
 
 ### Added
 
+- **Overlay stacking and dragging on XWayland** (Linux): overlays running through XWayland (outside VR mode)
+  request `override_redirect` with pointer-delta dragging so they appear reliably above fullscreen and borderless
+  windows on XWayland and can be dragged when unlocked. Plain X11 and VR mode keep their existing behaviour.
 - **Native Wayland overlay (`wlr-layer-shell`)** (Linux; by fernandofig, pull request #38): on Wayland desktops supporting `zwlr_layer_shell_v1` (KDE
   Plasma, Sway, Hyprland, COSMIC), the in-game overlay now stays on top, anchors at the top of the screen, can be
   dragged when unlocked, and avoids stealing focus natively without needing `WAYLAND_DISPLAY= ./EliteNexus`. VR mode

@@ -280,6 +280,13 @@ fn window_level_for_overlay(native_wayland: bool, layer_shell: bool, vr: bool) -
     if native_wayland && (vr || !layer_shell) { WindowLevel::Normal } else { WindowLevel::AlwaysOnTop }
 }
 
+/// On XWayland (Wayland session with the app running over X11) outside VR mode, request `override_redirect` so
+/// the overlay stays above borderless/fullscreen games. Plain X11 keeps its existing behaviour, and VR mode stays
+/// a regular window so VR mirroring tools can pick it from a window list.
+fn override_redirect_for_overlay(wayland_session: bool, native_wayland: bool, vr: bool) -> bool {
+    wayland_session && !native_wayland && !vr
+}
+
 impl Overlay {
     /// `see_through`: the renderer was set up for it at start (and nothing ruled it out: [`NoSeeThrough`]). `allowed`:
     /// off in screenshot runs. `layer_shell`: false under `--no-layer-shell`. `demo`: the `--overlay` moment.
@@ -609,6 +616,7 @@ impl Overlay {
             .with_has_shadow(false)
             // X11: window managers don't give the focus to a notification.
             .with_window_type(X11WindowType::Notification)
+            .with_override_redirect(override_redirect_for_overlay(platform::wayland_session(), native_wayland, look.vr))
             .with_inner_size(size);
         if let Some(pos) = pos {
             builder = builder.with_position(pos);
@@ -700,5 +708,13 @@ mod tests {
         assert_eq!(window_level_for_overlay(true, false, false), WindowLevel::Normal);
         assert_eq!(window_level_for_overlay(false, false, false), WindowLevel::AlwaysOnTop);
         assert_eq!(window_level_for_overlay(false, true, true), WindowLevel::AlwaysOnTop);
+    }
+
+    #[test]
+    fn override_redirect_applies_only_to_xwayland_outside_vr() {
+        assert!(override_redirect_for_overlay(true, false, false));
+        assert!(!override_redirect_for_overlay(true, false, true));
+        assert!(!override_redirect_for_overlay(false, false, false));
+        assert!(!override_redirect_for_overlay(true, true, false));
     }
 }
