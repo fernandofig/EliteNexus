@@ -142,8 +142,22 @@ impl MonitorHandle {
         ])
     }
 
-    fn display_id(&self) -> CGDirectDisplayID {
+    pub(crate) fn display_id(&self) -> CGDirectDisplayID {
         unsafe { ffi::CGDisplayGetDisplayIDFromUUID(self.0.as_concrete_TypeRef()) }
+    }
+
+    pub(crate) fn uuid_string(&self) -> String {
+        self.uuid().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    pub(crate) fn logical_bounds(&self) -> (i32, i32, u32, u32) {
+        let bounds = unsafe { CGDisplayBounds(self.display_id()) };
+        (
+            bounds.origin.x.round() as i32,
+            bounds.origin.y.round() as i32,
+            bounds.size.width.max(0.0).round() as u32,
+            bounds.size.height.max(0.0).round() as u32,
+        )
     }
 
     #[track_caller]

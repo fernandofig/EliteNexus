@@ -57,7 +57,7 @@ pub struct MonitorHandle {
     /// The position of the monitor in the X screen
     position: (i32, i32),
     /// If the monitor is the primary one
-    primary: bool,
+    pub(crate) primary: bool,
     /// The refresh rate used by monitor.
     refresh_rate_millihertz: Option<u32>,
     /// The DPI scale factor

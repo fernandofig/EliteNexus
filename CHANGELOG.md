@@ -288,6 +288,9 @@ worse than it did (GitHub issues or discussions). Smaller releases follow this o
   own.
 
 ### Added
+- **Multi-monitor overlay selection**: when more than one monitor is connected, Settings › Overlay lets you choose
+  which monitor shows the overlay (or leave it on **Automatic**) across Windows, macOS, and Linux (Wayland
+  `wlr-layer-shell`, X11, and XWayland).
 - **Native Wayland overlay (`wlr-layer-shell`) and automatic XWayland fallback** (Linux): on Wayland desktops
   supporting `zwlr_layer_shell_v1` (KDE Plasma, Sway, Hyprland, COSMIC), the in-game overlay now stays on top, anchors
   at the top of the screen, and avoids stealing focus natively without needing `WAYLAND_DISPLAY= ./EliteNexus`. On

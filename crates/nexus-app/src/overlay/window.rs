@@ -79,6 +79,8 @@ pub struct OverlayPrefs {
     /// Clicks go through to the game; unlocked, it can be dragged and a click opens its page.
     pub locked: bool,
     pub anchor: Anchor,
+    /// Target monitor id; None follows the game's monitor on Windows and the default screen elsewhere.
+    pub monitor: Option<String>,
     /// Where it was dragged to: the see-through canvas's top-left corner, in points (the island's own window sits in
     /// it); None: at its anchor on the game's monitor.
     pub position: Option<[f32; 2]>,
@@ -106,6 +108,7 @@ impl Default for OverlayPrefs {
             enabled: false,
             locked: true,
             anchor: Anchor::Centre,
+            monitor: None,
             position: None,
             position_is_canvas: false,
             scale: 1.0,
@@ -169,6 +172,8 @@ struct Sent {
     passthrough: Option<bool>,
     /// Its size (points).
     size: Option<Vec2>,
+    /// Target monitor id when the window was opened.
+    monitor: Option<String>,
 }
 
 /// What the overlay asks of the main window.
@@ -197,9 +202,13 @@ pub struct Overlay {
     /// The game or Elite Nexus is in front (None: the desktop can't say), and when that was asked.
     in_front: Option<bool>,
     asked: Option<f64>,
+    /// Monitors visible to the display backend, polled periodically so Settings › Overlay can offer them.
+    monitors: Vec<platform::MonitorInfo>,
     /// The game's monitor (Windows), looked up every few seconds.
     monitor: Option<[i32; 4]>,
     monitor_asked: Option<f64>,
+    /// Wayland `wlr-layer-shell`: skip one `show()` frame so eframe drops the old surface before binding the new output.
+    reopen_next_frame: bool,
     /// Where the window was last put (points), when, and where that is from the canvas's top-left (the island's own
     /// window sits inside the canvas).
     placed: Option<(Pos2, f64, Vec2)>,
@@ -266,6 +275,40 @@ pub fn place(anchor: Anchor, monitor: Rect, canvas: Vec2) -> Pos2 {
     Pos2::new(x.round(), monitor.top().round())
 }
 
+/// Resolves the target monitor rectangle in points for anchor placement.
+fn monitor_rect(
+    chosen: Option<&platform::MonitorInfo>,
+    game_monitor: Option<[i32; 4]>,
+    fallback_size: Option<Vec2>,
+    native_ppp: f32,
+    zoom: f32,
+    wayland_layer_shell: bool,
+    logical_global: bool,
+) -> Option<Rect> {
+    let zoom = zoom.max(0.1);
+    if wayland_layer_shell {
+        let size = match chosen {
+            Some(m) => Vec2::new(m.logical_width as f32 / zoom, m.logical_height as f32 / zoom),
+            None => fallback_size?,
+        };
+        return Some(Rect::from_min_size(Pos2::ZERO, size));
+    }
+    if logical_global {
+        if let Some(m) = chosen {
+            return Some(Rect::from_min_size(Pos2::new(m.logical_x as f32 / zoom, m.logical_y as f32 / zoom), Vec2::new(m.logical_width as f32 / zoom, m.logical_height as f32 / zoom)));
+        }
+        return Some(Rect::from_min_size(Pos2::ZERO, fallback_size?));
+    }
+    let rect = chosen.map(|m| [m.x, m.y, m.width as i32, m.height as i32]).or(game_monitor);
+    match rect {
+        Some([x, y, w, h]) => {
+            let ppp = native_ppp * zoom;
+            Some(Rect::from_min_size(Pos2::new(x as f32 / ppp, y as f32 / ppp), Vec2::new(w as f32 / ppp, h as f32 / ppp)))
+        }
+        None => Some(Rect::from_min_size(Pos2::ZERO, fallback_size?)),
+    }
+}
+
 impl Overlay {
     /// `see_through`: the renderer was set up for it at start (and nothing ruled it out: [`NoSeeThrough`]). `allowed`:
     /// off in screenshot runs. `demo`: the `--overlay` moment.
@@ -284,8 +327,10 @@ impl Overlay {
             desktop: Desktop::default(),
             in_front: None,
             asked: None,
+            monitors: Vec::new(),
             monitor: None,
             monitor_asked: None,
+            reopen_next_frame: false,
             placed: None,
             cutout: None,
             epoch: Instant::now(),
@@ -295,6 +340,11 @@ impl Overlay {
             #[cfg(target_os = "linux")]
             worker: Default::default(),
         }
+    }
+
+    /// Monitors currently detected on this desktop.
+    pub fn monitors(&self) -> &[platform::MonitorInfo] {
+        &self.monitors
     }
 
     /// The window renderer supports a see-through overlay this run.
@@ -320,6 +370,13 @@ impl Overlay {
     /// lock only for this call); `live`: the journal is followed live and the game is running.
     pub fn logic(&mut self, ctx: &Context, gs: Option<&GameState>, src: &Sources<'_>, prefs: &mut OverlayPrefs, live: bool) -> Requests {
         let mut req = Requests::default();
+        let t = self.clock();
+        if self.monitor_asked.is_none_or(|a| t - a >= 2.0) {
+            self.monitor_asked = Some(t);
+            self.monitors = platform::monitors();
+            self.monitor = self.desktop.game_monitor();
+        }
+        platform::set_overlay_monitor(prefs.monitor.as_deref());
         if !self.on(prefs) {
             if self.sent.open {
                 self.close();
@@ -328,7 +385,12 @@ impl Overlay {
             self.rhythm = Rhythm::default();
             return req;
         }
-        let t = self.clock();
+        if platform::wayland_layer_shell_active() && self.sent.open && self.sent.monitor != prefs.monitor {
+            self.close();
+            self.reopen_next_frame = true;
+            ctx.request_repaint();
+            return req;
+        }
         // The overlay's window was closed from outside (Alt+F4 while unlocked): the overlay is off.
         let closed = self.shared.lock().closed;
         if closed || ctx.input(|i| i.raw.viewports.get(&self.id).is_some_and(|v| v.close_requested())) {
@@ -350,10 +412,6 @@ impl Overlay {
                 None if platform::wayland_session() => self.in_front = None,
                 None => {}
             }
-        }
-        if self.monitor_asked.is_none_or(|a| t - a >= 5.0) {
-            self.monitor_asked = Some(t);
-            self.monitor = self.desktop.game_monitor();
         }
         let look = self.look(prefs);
         if prefs.settle_position(look.cut(), draw::scale_of(ctx, &look)) {
@@ -582,23 +640,17 @@ impl Overlay {
         *self.shared.lock() = Shared::default();
     }
 
-    /// Where the window goes: where it was dragged, or at its anchor on the game's monitor (points).
+    /// Where the window goes: where it was dragged, or at its anchor on the target or game's monitor (points).
     fn position(&self, ctx: &Context, prefs: &OverlayPrefs, canvas: Vec2) -> Option<Pos2> {
         if let Some([x, y]) = prefs.position {
             return Some(Pos2::new(x, y));
         }
         let info = |id: ViewportId| ctx.input(|i| i.raw.viewports.get(&id).cloned());
         let (own, root) = (info(self.id), info(ViewportId::ROOT));
-        let monitor = match self.monitor {
-            // Windows: the game's monitor, in pixels, turned into the overlay's points.
-            Some([x, y, w, h]) => {
-                let native = own.as_ref().and_then(|v| v.native_pixels_per_point).or_else(|| root.as_ref().and_then(|v| v.native_pixels_per_point)).unwrap_or(1.0);
-                let ppp = native * ctx.zoom_factor();
-                Rect::from_min_size(Pos2::new(x as f32 / ppp, y as f32 / ppp), Vec2::new(w as f32 / ppp, h as f32 / ppp))
-            }
-            // Elsewhere: the monitor it's on, from its top-left corner.
-            None => Rect::from_min_size(Pos2::ZERO, own.and_then(|v| v.monitor_size).or_else(|| root.and_then(|v| v.monitor_size))?),
-        };
+        let chosen = prefs.monitor.as_deref().and_then(|id| self.monitors.iter().find(|m| m.id == id));
+        let fallback_size = own.as_ref().and_then(|v| v.monitor_size).or_else(|| root.as_ref().and_then(|v| v.monitor_size));
+        let native_ppp = own.as_ref().and_then(|v| v.native_pixels_per_point).or_else(|| root.as_ref().and_then(|v| v.native_pixels_per_point)).unwrap_or(1.0);
+        let monitor = monitor_rect(chosen, self.monitor, fallback_size, native_ppp, ctx.zoom_factor(), platform::wayland_layer_shell_active(), cfg!(target_os = "macos") || platform::wayland_needs_xwayland())?;
         Some(place(prefs.anchor, monitor, canvas))
     }
 
@@ -607,6 +659,12 @@ impl Overlay {
         if !self.on(prefs) || platform::wayland_needs_xwayland() {
             return;
         }
+        if self.reopen_next_frame {
+            self.reopen_next_frame = false;
+            ctx.request_repaint();
+            return;
+        }
+        platform::set_overlay_monitor(prefs.monitor.as_deref());
         let look = self.look(prefs);
         // See-through off: the island's own window, where the island would be in the canvas.
         let (pos, size, offset) = self.frame(ctx, prefs, &look);
@@ -632,6 +690,7 @@ impl Overlay {
             // Created hidden; it shows once it has painted.
             builder = builder.with_visible(false);
             self.sent.open = true;
+            self.sent.monitor = prefs.monitor.clone();
             self.sent.size = Some(size);
             ctx.request_repaint_of(self.id);
         }
@@ -698,9 +757,45 @@ mod tests {
 
     #[test]
     fn settings_read_back_and_default_safely() {
-        let p: OverlayPrefs = serde_json::from_str(r#"{ "enabled": true, "anchor": "Right", "scale": 1.5 }"#).expect("prefs");
+        let p: OverlayPrefs = serde_json::from_str(r#"{ "enabled": true, "anchor": "Right", "scale": 1.5, "monitor": "DP-2" }"#).expect("prefs");
         assert!(p.enabled && p.locked, "locked unless unlocked");
-        assert_eq!((p.anchor, p.scale, p.see_through), (Anchor::Right, 1.5, false));
+        assert_eq!((p.anchor, p.scale, p.see_through, p.monitor.as_deref()), (Anchor::Right, 1.5, false, Some("DP-2")));
+        let compat: OverlayPrefs = serde_json::from_str(r#"{ "enabled": true }"#).expect("compat");
+        assert_eq!(compat.monitor, None);
         assert_eq!(serde_json::from_str::<OverlayPrefs>("{}").expect("empty"), OverlayPrefs::default());
+    }
+
+    #[test]
+    fn monitor_rect_and_labels_cover_all_backends() {
+        let m = platform::MonitorInfo {
+            id: "DP-2".into(),
+            name: "DP-2".into(),
+            description: Some("Dell Inc. Dell U2723QE".into()),
+            x: 2560,
+            y: 0,
+            width: 3840,
+            height: 2160,
+            logical_x: 1920,
+            logical_y: 0,
+            logical_width: 2560,
+            logical_height: 1440,
+            scale: 1.5,
+            primary: false,
+        };
+        assert_eq!(platform::monitor_label(&m, 1), "DP-2 — Dell Inc. Dell U2723QE (3840×2160)");
+        let dup_desc = platform::MonitorInfo { description: Some("Dell U2723QE (DP-2)".into()), primary: true, ..m.clone() };
+        assert_eq!(platform::monitor_label(&dup_desc, 0), "Dell U2723QE (DP-2) (3840×2160, primary)");
+        let win = platform::MonitorInfo { id: r"\\.\DISPLAY1".into(), name: r"\\.\DISPLAY1".into(), description: None, primary: true, ..m.clone() };
+        assert_eq!(platform::monitor_label(&win, 0), "Display 1 (3840×2160, primary)");
+
+        // Wayland wlr-layer-shell uses output-local (0, 0) origin and logical size divided by app zoom.
+        assert_eq!(monitor_rect(Some(&m), None, Some(Vec2::new(1920.0, 1080.0)), 1.5, 1.25, true, false), Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(2560.0 / 1.25, 1440.0 / 1.25))));
+        // Windows / X11 uses global physical coordinates divided by native_ppp * zoom.
+        assert_eq!(monitor_rect(Some(&m), None, None, 1.5, 1.0, false, false), Some(Rect::from_min_size(Pos2::new(2560.0 / 1.5, 0.0), Vec2::new(3840.0 / 1.5, 2160.0 / 1.5))));
+        // macOS / GNOME worker uses global logical coordinates divided by zoom.
+        assert_eq!(monitor_rect(Some(&m), None, None, 2.0, 1.0, false, true), Some(Rect::from_min_size(Pos2::new(1920.0, 0.0), Vec2::new(2560.0, 1440.0))));
+        // Disconnected monitor falls back cleanly to game_monitor / fallback_size.
+        assert_eq!(monitor_rect(None, Some([0, 0, 1920, 1080]), Some(Vec2::new(800.0, 600.0)), 1.0, 1.0, false, false), Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1920.0, 1080.0))));
+        assert_eq!(monitor_rect(None, None, Some(Vec2::new(800.0, 600.0)), 1.0, 1.0, true, false), Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))));
     }
 }

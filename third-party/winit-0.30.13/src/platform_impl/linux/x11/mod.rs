@@ -240,6 +240,7 @@ impl<T: 'static> EventLoop<T> {
             .expect("Error while checking for XInput2 query version reply");
 
         xconn.update_cached_wm_info(root);
+        crate::elite_nexus::register_x11_conn(&xconn);
 
         // Create an event loop.
         let event_loop =

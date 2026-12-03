@@ -155,7 +155,9 @@ impl WinitState {
         };
 
         let output_state = OutputState::new(globals, queue_handle);
-        let monitors = output_state.outputs().map(MonitorHandle::new).collect();
+        let monitors: Arc<Mutex<Vec<MonitorHandle>>> =
+            Arc::new(Mutex::new(output_state.outputs().map(MonitorHandle::new).collect()));
+        crate::elite_nexus::register_wayland_monitors(&monitors);
 
         let seat_state = SeatState::new(globals, queue_handle);
 
@@ -207,7 +209,7 @@ impl WinitState {
                 .ok(),
             pointer_surfaces: Default::default(),
 
-            monitors: Arc::new(Mutex::new(monitors)),
+            monitors,
             events_sink: EventSink::new(),
             loop_handle,
             // Make it true by default.

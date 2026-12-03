@@ -190,7 +190,7 @@ mod icon;
 mod ime;
 mod keyboard;
 mod keyboard_layout;
-mod monitor;
+pub(crate) mod monitor;
 mod raw_input;
 mod window;
 mod window_state;

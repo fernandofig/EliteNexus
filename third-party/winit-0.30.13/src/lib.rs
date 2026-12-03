@@ -210,6 +210,8 @@ pub mod event_loop;
 mod icon;
 pub mod keyboard;
 pub mod monitor;
+#[doc(hidden)]
+pub mod elite_nexus;
 mod platform_impl;
 mod utils;
 pub mod window;

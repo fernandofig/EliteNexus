@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sctk::reexports::client::protocol::wl_display::WlDisplay;
+use sctk::reexports::client::protocol::wl_output::WlOutput;
 use sctk::reexports::client::protocol::wl_surface::WlSurface;
 use sctk::reexports::client::{Proxy, QueueHandle};
 
 use sctk::compositor::{CompositorState, Region, SurfaceData};
+use sctk::output::OutputData;
 use sctk::reexports::protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 use sctk::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 use sctk::shell::xdg::window::WindowDecorations;
@@ -71,6 +73,9 @@ pub struct Window {
     /// Observed monitors.
     monitors: Arc<Mutex<Vec<MonitorHandle>>>,
 
+    /// Bound output when created as a layer surface for a specific monitor.
+    layer_output: Option<WlOutput>,
+
     /// Source to wake-up the event-loop for window requests.
     event_loop_awakener: calloop::ping::Ping,
 
@@ -96,6 +101,7 @@ impl Window {
 
         let size: Size = attributes.inner_size.unwrap_or(LogicalSize::new(800., 600.).into());
 
+        let mut layer_output = None;
         let window = if attributes.window_level == WindowLevel::AlwaysOnTop
             && !attributes.decorations
             && state.layer_shell.is_some()
@@ -107,12 +113,22 @@ impl Window {
                 .as_ref()
                 .map(|n| n.general.clone())
                 .unwrap_or_else(|| "elite-nexus-overlay".to_owned());
+            if let Some(target_id) = crate::elite_nexus::overlay_monitor() {
+                layer_output = state.output_state.outputs().find(|output| {
+                    output.data::<OutputData>().is_some_and(|data| {
+                        data.with_output_info(|info| {
+                            info.name.as_deref() == Some(target_id.as_str())
+                                || format!("wayland-{}", info.id) == target_id
+                        })
+                    })
+                });
+            }
             let layer = layer_shell.create_layer_surface(
                 &queue_handle,
                 surface.clone(),
                 Layer::Overlay,
                 Some(namespace),
-                None,
+                layer_output.as_ref(),
             );
             layer.set_anchor(Anchor::TOP | Anchor::LEFT);
             layer.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -262,6 +278,7 @@ impl Window {
             window,
             display,
             monitors,
+            layer_output,
             window_id,
             compositor,
             window_state,
@@ -703,7 +720,9 @@ impl Window {
             .wl_surface()
             .data::<SurfaceData>()
             .and_then(|data| data.outputs().next().map(MonitorHandle::new));
-        from_surface.or_else(|| self.primary_monitor())
+        from_surface
+            .or_else(|| self.layer_output.clone().map(MonitorHandle::new))
+            .or_else(|| self.primary_monitor())
     }
 
     #[inline]

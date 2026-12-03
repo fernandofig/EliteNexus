@@ -133,6 +133,52 @@ pub fn wayland_session() -> bool {
     }
 }
 
+pub use winit::elite_nexus::MonitorInfo;
+
+/// Monitors currently visible to the display backend.
+pub fn monitors() -> Vec<MonitorInfo> {
+    winit::elite_nexus::available_monitors()
+}
+
+/// Targets a monitor id (`None` = compositor default) for the next Wayland `wlr-layer-shell` overlay surface.
+pub fn set_overlay_monitor(id: Option<&str>) {
+    winit::elite_nexus::set_overlay_monitor(id);
+}
+
+/// Human-readable label for a monitor in Settings › Overlay.
+pub fn monitor_label(m: &MonitorInfo, index: usize) -> String {
+    let res = format!("{}×{}", m.width, m.height);
+    let base = if let Some(desc) = m.description.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !m.name.is_empty() && !desc.contains(&m.name) {
+            format!("{} — {desc}", m.name)
+        } else {
+            desc.to_string()
+        }
+    } else if m.name.starts_with(r"\\.\DISPLAY") {
+        format!("Display {}", m.name.trim_start_matches(r"\\.\DISPLAY"))
+    } else if !m.name.is_empty() {
+        m.name.clone()
+    } else {
+        format!("Display {}", index + 1)
+    };
+    if m.primary { format!("{base} ({res}, primary)") } else { format!("{base} ({res})") }
+}
+
+/// Whether the overlay currently runs natively on Wayland via `zwlr_layer_shell_v1`.
+pub fn wayland_layer_shell_active() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        unsafe extern "C" {
+            fn elite_nexus_wayland_layer_shell() -> bool;
+        }
+        std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) && unsafe { elite_nexus_wayland_layer_shell() }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 /// Whether the running Wayland desktop lacks `zwlr_layer_shell_v1` (e.g. GNOME) and XWayland (`$DISPLAY`) is
 /// available, so the overlay should run in an isolated XWayland child process (`--overlay-x11`) to stay on top.
 pub fn wayland_needs_xwayland() -> bool {

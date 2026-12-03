@@ -16,3 +16,6 @@ Local Wayland patches in `src/platform_impl/linux/wayland/`:
 
 Local X11 patch in `src/platform_impl/linux/x11/`:
 - `override_redirect` with pointer-delta dragging for undecorated always-on-top notification overlay windows (`window.rs`, `event_processor.rs`), so they stay above fullscreen/borderless windows on X11 and XWayland without window-manager interference.
+
+Cross-platform monitor bridge (`src/elite_nexus.rs`, plus `wayland/window/mod.rs` and monitor hooks):
+- Enumerates active monitors with coordinates, resolution, scale, and names across Windows, macOS, X11, and Wayland, and binds Wayland `wlr-layer-shell` overlay surfaces to the selected `wl_output`.
