@@ -36,8 +36,7 @@ impl Desktop {
         }
         #[cfg(target_os = "linux")]
         {
-            let native_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
-            if native_wayland && own_focused {
+            if native_wayland() && own_focused {
                 return Some(true);
             }
             self.x11.get_or_insert_with(x11::Conn::open).as_ref()?.game_in_front(wayland_session(), game_running, own_focused)
@@ -125,7 +124,19 @@ impl Desktop {
 pub fn wayland_session() -> bool {
     #[cfg(target_os = "linux")]
     {
-        std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland"))
+        native_wayland() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+/// Whether Elite Nexus is running as a native Wayland client (`$WAYLAND_DISPLAY` set).
+pub fn native_wayland() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
     }
     #[cfg(not(target_os = "linux"))]
     {
