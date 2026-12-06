@@ -8,6 +8,9 @@ the summary it opens with (the lines before its first group), with a link to the
 
 ### Added
 
+- **Multi-monitor overlay selection**: when more than one monitor is connected, Settings › Overlay lets you choose
+  which monitor shows the overlay (or leave it on **Automatic**) across Windows, macOS, and Linux (Wayland
+  `wlr-layer-shell`, X11, XWayland, and the GNOME XWayland worker).
 - **Overlay stacking and dragging on X11 and XWayland** (Linux): overlays running on X11 or through XWayland
   (outside VR mode) request `override_redirect` with pointer-delta dragging so they appear reliably above fullscreen
   and borderless windows and can be dragged when unlocked without stealing focus. VR mode keeps a regular window-manager
