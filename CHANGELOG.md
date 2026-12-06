@@ -11,11 +11,13 @@ the summary it opens with (the lines before its first group), with a link to the
 - **Overlay stacking and dragging on XWayland** (Linux): overlays running through XWayland (outside VR mode)
   request `override_redirect` with pointer-delta dragging so they appear reliably above fullscreen and borderless
   windows on XWayland and can be dragged when unlocked. Plain X11 and VR mode keep their existing behaviour.
-- **Native Wayland overlay (`wlr-layer-shell`)** (Linux; by fernandofig, pull request #38): on Wayland desktops supporting `zwlr_layer_shell_v1` (KDE
-  Plasma, Sway, Hyprland, COSMIC), the in-game overlay now stays on top, anchors at the top of the screen, can be
-  dragged when unlocked, and avoids stealing focus natively without needing `WAYLAND_DISPLAY= ./EliteNexus`. VR mode
-  keeps a regular window so VR window pickers (such as WayVR) can mirror it, and `--no-layer-shell` switches
-  layer-shell off. GNOME still needs XWayland for the overlay. Tried on KDE Plasma so far; with more than one screen, the desktop picks the screen.
+- **Native Wayland overlay (`wlr-layer-shell`) and automatic GNOME XWayland fallback** (Linux): on Wayland desktops
+  supporting `zwlr_layer_shell_v1` (KDE Plasma, Sway, Hyprland, COSMIC), the in-game overlay now stays on top,
+  anchors at the top of the screen, can be dragged when unlocked, and avoids stealing focus natively without needing
+  `WAYLAND_DISPLAY= ./EliteNexus`. On Wayland desktops without it (GNOME), Elite Nexus keeps the main window on
+  Wayland and runs only the overlay in an isolated XWayland helper process (`--overlay-x11`). VR mode keeps a regular
+  window so VR window pickers (such as WayVR) can mirror it, and `--no-layer-shell` switches layer-shell off.
+  Tried on KDE Plasma so far; with more than one screen, the desktop picks the screen.
 
 ## [0.9.0-beta.7] - 2026-12-09
 
