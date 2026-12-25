@@ -86,32 +86,8 @@ jobs:
             out/*.tar.gz
             out/*.tar.gz.sha256
 
-  macos:
-    # Apple Silicon. The app is ad-hoc signed, not notarized: a downloaded copy has to be allowed once
-    # (System Settings › Privacy & Security › Open Anyway).
-    needs: version
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Build and pack
-        run: bash tools/macos/build-app.sh
-      - name: Package
-        run: |
-          # build-app.sh names the zip EliteNexus-v<version>-macos-<arch>.zip, as the tag names the release.
-          mkdir -p out
-          cp target/macos/EliteNexus-*-macos-*.zip out/
-          (cd out && for z in *.zip; do shasum -a 256 "$z" > "$z.sha256"; done)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: |
-            out/*.zip
-            out/*.zip.sha256
-
   publish:
-    needs: [windows, linux, macos]
+    needs: [windows, linux]
     # Windows and Linux must build; a failed macOS build only leaves the Mac zip out of the release.
     if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
